@@ -3,7 +3,7 @@
  * Handles $1,234.56 format, arrow step, blur formatting.
  */
 
-import { forwardRef, type InputHTMLAttributes, type Ref } from "react";
+import { forwardRef, useId, useState, type InputHTMLAttributes, type Ref } from "react";
 import { parseDollarInput, formatCentsPlain } from "../../lib/format";
 
 interface MoneyInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type"> {
@@ -51,13 +51,25 @@ export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(
     },
     ref: Ref<HTMLInputElement>
   ) => {
-    const inputId = id || `money-${Math.random().toString(36).slice(2)}`;
+    const generatedId = useId();
+    const inputId = id || generatedId;
+    const [isFocused, setIsFocused] = useState(false);
+    const [rawText, setRawText] = useState("");
 
-    // Display value: formatted plain number (no $ sign in input)
-    const displayValue = valueCents > 0 ? formatCentsPlain(valueCents) : "";
+    // Display value: raw string while typing, formatted plain number (no $ sign) when blurred
+    const displayValue = isFocused ? rawText : valueCents > 0 ? formatCentsPlain(valueCents) : "";
+
+    const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
+      setIsFocused(true);
+      setRawText(valueCents > 0 ? (valueCents / 100).toString() : "");
+      props.onFocus?.(e);
+    };
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-      const raw = e.target.value;
+      const raw = e.target.value.replace(/,/g, "");
+      if (raw !== "" && !/^\d*\.?\d{0,2}$/.test(raw)) return;
+
+      setRawText(raw);
       const cents = parseDollarInput(raw);
 
       // Enforce min/max during typing (soft - allows intermediate states)
@@ -68,11 +80,13 @@ export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(
     };
 
     const handleBlur = (e: React.FocusEvent<HTMLInputElement>) => {
+      setIsFocused(false);
       // Re-format on blur
       const raw = e.target.value;
       const cents = parseDollarInput(raw);
       const clamped = Math.max(minCents, maxCents !== undefined ? Math.min(maxCents, cents) : cents);
       onChangeCents(clamped);
+      props.onBlur?.(e);
     };
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -81,7 +95,11 @@ export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(
         const delta = e.key === "ArrowUp" ? stepCents : -stepCents;
         const newCents = Math.max(minCents, maxCents !== undefined ? Math.min(maxCents, valueCents + delta) : valueCents + delta);
         onChangeCents(newCents);
+        if (isFocused) {
+          setRawText(newCents > 0 ? (newCents / 100).toString() : "");
+        }
       }
+      props.onKeyDown?.(e);
     };
 
     return (
@@ -99,9 +117,11 @@ export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(
             type="text"
             inputMode="decimal"
             value={displayValue}
+            onFocus={handleFocus}
             onChange={handleChange}
             onBlur={handleBlur}
             onKeyDown={handleKeyDown}
+            onWheel={(e) => e.currentTarget.blur()}
             placeholder={placeholder}
             disabled={disabled}
             min={minCents / 100}

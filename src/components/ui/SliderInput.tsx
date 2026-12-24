@@ -2,7 +2,7 @@
  * SliderInput — Synchronized range slider + number input for allocation.
  */
 
-import { type InputHTMLAttributes, forwardRef, useId } from "react";
+import { type InputHTMLAttributes, forwardRef, useId, useState } from "react";
 import { parseDollarInput, formatCentsPlain, clampCentsMinZero } from "../../lib/format";
 
 interface SliderInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "onChange" | "min" | "max" | "step"> {
@@ -54,8 +54,11 @@ export const SliderInput = forwardRef<HTMLInputElement, SliderInputProps>(
     const sliderId = useId();
     const inputId = `${sliderId}-input`;
     const sliderElementId = `${sliderId}-slider`;
+    const [isFocused, setIsFocused] = useState(false);
+    const [rawText, setRawText] = useState("");
 
     const displayValue = formatValue ? formatValue(valueCents) : `$${formatCentsPlain(valueCents)}`;
+    const inputDisplayValue = isFocused ? rawText : valueCents > 0 ? formatCentsPlain(valueCents) : "";
     const max = maxCents ?? valueCents * 2 + 10000; // default: 2x current + $100
 
     const handleSliderChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -63,14 +66,24 @@ export const SliderInput = forwardRef<HTMLInputElement, SliderInputProps>(
       onChangeCents(cents);
     };
 
+    const handleInputFocus = () => {
+      setIsFocused(true);
+      setRawText(valueCents > 0 ? (valueCents / 100).toString() : "");
+    };
+
     const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-      const cents = parseDollarInput(e.target.value);
+      const raw = e.target.value.replace(/,/g, "");
+      if (raw !== "" && !/^\d*\.?\d{0,2}$/.test(raw)) return;
+
+      setRawText(raw);
+      const cents = parseDollarInput(raw);
       if (cents < minCents) return;
       if (maxCents !== undefined && cents > maxCents) return;
       onChangeCents(cents);
     };
 
     const handleInputBlur = (e: React.FocusEvent<HTMLInputElement>) => {
+      setIsFocused(false);
       const cents = clampCentsMinZero(parseDollarInput(e.target.value));
       const finalCents = maxCents !== undefined ? Math.min(maxCents, cents) : cents;
       onChangeCents(finalCents);
@@ -83,6 +96,9 @@ export const SliderInput = forwardRef<HTMLInputElement, SliderInputProps>(
         const newCents = clampCentsMinZero(valueCents + delta);
         const finalCents = maxCents !== undefined ? Math.min(maxCents, newCents) : newCents;
         onChangeCents(finalCents);
+        if (isFocused) {
+          setRawText(finalCents > 0 ? (finalCents / 100).toString() : "");
+        }
       }
     };
 
@@ -109,6 +125,7 @@ export const SliderInput = forwardRef<HTMLInputElement, SliderInputProps>(
             step={stepCents}
             value={valueCents}
             onChange={handleSliderChange}
+            onWheel={(e) => e.currentTarget.blur()}
             disabled={disabled}
             className={`
               flex-1 h-2 appearance-none bg-slate-200 rounded-lg cursor-pointer
@@ -138,10 +155,12 @@ export const SliderInput = forwardRef<HTMLInputElement, SliderInputProps>(
             type="text"
             id={inputId}
             inputMode="decimal"
-            value={valueCents > 0 ? formatCentsPlain(valueCents) : ""}
+            value={inputDisplayValue}
+            onFocus={handleInputFocus}
             onChange={handleInputChange}
             onBlur={handleInputBlur}
             onKeyDown={handleKeyDown}
+            onWheel={(e) => e.currentTarget.blur()}
             disabled={disabled}
             placeholder="0.00"
             className={`
